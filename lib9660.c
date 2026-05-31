@@ -131,6 +131,8 @@ l9660_status l9660_fs_open_root(l9660_dir *dir, l9660_fs *fs)
     f->first_sector = READ32(dirent->sector);
     f->length       = READ32(dirent->size);
     f->position     = 0;
+    f->loaded_sector = 0;
+    f->buffer_valid = false;
 
     return L9660_OK;
 }
@@ -140,15 +142,19 @@ static l9660_status buffer(l9660_file *f)
 #ifdef L9660_SINGLEBUFFER
     last_file = f;
 #endif
-    if (!f->fs->read_sector(f->fs, BUF(f), f->first_sector + f->position / 2048))
+    if (!f->fs->read_sector(f->fs, BUF(f), f->first_sector + f->position / 2048)) {
+        f->buffer_valid = false;
         return L9660_EIO;
-    else
+    } else {
+        f->buffer_valid = true;
+        f->loaded_sector = f->position / 2048;
         return L9660_OK;
+    }
 }
 
 static l9660_status prebuffer(l9660_file *f)
 {
-    if (!HAVEBUFFER(f) || (f->position % 2048) == 0)
+    if (!HAVEBUFFER(f) || !f->buffer_valid || f->loaded_sector != (f->position / 2048))
         return buffer(f);
     else return L9660_OK;
 }
@@ -222,6 +228,8 @@ static l9660_status openat_raw(l9660_file *child, l9660_dir *parent, const char 
         child->first_sector = READ32(dent->sector) + dent->xattr_length;
         child->length       = READ32(dent->size);
         child->position     = 0;
+        child->loaded_sector = 0;
+        child->buffer_valid = false;
 
         if (*name && (dent->flags & DENT_ISDIR) != 0)
             return L9660_ENOTDIR;
@@ -300,11 +308,6 @@ l9660_status l9660_seek(l9660_file *f, int whence, int32_t offset)
         case SEEK_END:
             f->position = f->length - offset;
             break;
-    }
-
-    if (fsector(f) != cursect && fsectoff(f) != 0) {
-        if ((rv = buffer(f)))
-            return rv;
     }
 
     return L9660_OK;

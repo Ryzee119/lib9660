@@ -163,6 +163,8 @@ typedef struct {
     uint32_t first_sector;
     uint32_t position;
     uint32_t length;
+    uint32_t loaded_sector;
+    bool buffer_valid;
 } l9660_file;
 
 typedef struct {
